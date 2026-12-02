@@ -1,12 +1,15 @@
 ﻿"""Streamlit entry point for local resume and job description matching."""
 
+from base64 import b64encode
 from hashlib import sha256
+from html import escape
 
 import pandas as pd
 import streamlit as st
 
 from modules.matching_engine import match_resume
 from modules.resume_parser import ResumeError, extract_resume
+from modules.resume_review import create_review_document, group_missing_suggestions
 from modules.scoring import WEIGHTS, calculate_score
 
 st.set_page_config(page_title="Resume Match", layout="centered")
@@ -26,6 +29,82 @@ st.markdown(
 
 def clear_analysis():
     st.session_state.pop("analysis", None)
+
+
+def show_document_preview(filename, data, updated=False):
+    extension = filename.rsplit(".", 1)[-1].lower()
+    if extension == "pdf":
+        encoded = b64encode(data).decode("ascii")
+        st.iframe(
+            f"data:application/pdf;base64,{encoded}",
+            width="stretch",
+            height=680,
+        )
+        return
+
+    text = extract_resume(filename, data)
+    marker = "Suggested additions to verify"
+    if updated and marker in text:
+        original_text, suggestions = text.split(marker, 1)
+        preview = (
+            f'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'
+            f'{escape(original_text)}'
+            f'<mark>{escape(marker + suggestions)}</mark></div>'
+        )
+    else:
+        preview = (
+            f'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'
+            f'{escape(text)}</div>'
+        )
+    st.html(
+        f'<div style="max-height:68vh;overflow-y:auto;padding:20px;border:1px solid #ddd;'
+        f'background:white;color:#222;font:16px/1.75 Arial,sans-serif">{preview}</div>',
+        width="stretch",
+    )
+
+
+@st.dialog("Review Resume", width="large")
+def show_resume_review(original_filename, original_data, review_filename, review_data, analysis):
+    suggestions = group_missing_suggestions(analysis)
+    st.caption(
+        "The original upload is unchanged. The updated copy adds highlighted, categorized "
+        "suggestions for you to verify; it does not claim you have these skills or qualifications."
+    )
+    if not suggestions:
+        st.info("No missing requirements were identified, so the updated copy contains no additions.")
+
+    original_column, updated_column = st.columns(2, gap="medium")
+    with original_column:
+        st.subheader("Original Resume")
+        st.download_button(
+            "Download original",
+            data=original_data,
+            file_name=original_filename,
+            mime="application/pdf" if original_filename.lower().endswith(".pdf") else
+                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key="download_original_resume",
+            width="stretch",
+        )
+        if original_filename.lower().endswith(".docx"):
+            st.caption("DOCX preview shows extracted text. Download the file to see its exact layout.")
+        show_document_preview(original_filename, original_data)
+    with updated_column:
+        st.subheader("Updated Resume")
+        st.download_button(
+            "Download updated resume",
+            data=review_data,
+            file_name=review_filename,
+            mime="application/pdf" if review_filename.endswith(".pdf") else
+                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key="download_updated_resume",
+            width="stretch",
+        )
+        if review_filename.endswith(".docx"):
+            st.caption("The downloaded DOCX retains the original document and appends a highlighted suggestion page.")
+        show_document_preview(review_filename, review_data, updated=True)
+
+    if st.button("Close review", key="close_review", width="stretch"):
+        st.rerun(scope="app")
 
 
 def show_results(analysis):
@@ -139,3 +218,17 @@ if st.button("Analyze Resume Match", type="primary", width="stretch", disabled=n
 if "analysis" in st.session_state:
     st.button("Clear analysis", on_click=clear_analysis)
     show_results(st.session_state["analysis"])
+
+    if st.button("Review Resume", type="secondary"):
+        review_filename, review_data = create_review_document(
+            upload.name,
+            data,
+            st.session_state["analysis"],
+        )
+        show_resume_review(
+            upload.name,
+            data,
+            review_filename,
+            review_data,
+            st.session_state["analysis"],
+        )

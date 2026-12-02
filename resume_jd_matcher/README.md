@@ -18,6 +18,8 @@ On macOS or Linux, activate the environment with `source .venv/bin/activate`. Op
 
 Upload a text-based PDF or DOCX up to 10 MB, paste a job description, and select **Analyze Resume Match**. You can preview extracted text, replace the resume, edit the JD and run another comparison, or clear the result while keeping both inputs. Uploads and results live in memory for the current session. Matching makes no external requests and Streamlit usage statistics are disabled.
 
+After analysis, select **Review Resume** to open a large, side-by-side preview overlay with downloads for the original and a separate copy. Close it with the top-right X or **Close review**. The copy preserves the original and appends a page of highlighted, category-grouped suggestions from missing requirements. Suggestions are not verified claims; include them in your resume only if they are accurate. PDF previews retain the document layout. DOCX previews show readable extracted text, while the downloadable DOCX retains the original document and adds the suggestion page.
+
 ## Scoring
 
 | Category | Base weight |

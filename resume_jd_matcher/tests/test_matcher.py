@@ -3,11 +3,13 @@ from pathlib import Path
 import unittest
 
 from docx import Document
+from docx.enum.text import WD_COLOR_INDEX
 import pymupdf
 from streamlit.testing.v1 import AppTest
 
 from modules.matching_engine import match_resume
 from modules.resume_parser import ResumeError, extract_resume
+from modules.resume_review import create_review_document, group_missing_suggestions
 from modules.scoring import calculate_score
 
 
@@ -44,6 +46,53 @@ def docx_resume(text):
 
 
 class ResumeMatcherTests(unittest.TestCase):
+    def test_review_copy_appends_highlighted_suggestions_without_changing_original(self):
+        analysis = match_resume("Python", "Technical Skills: Python, Rust\nTools: Docker")
+        original_resume = (
+            "Experience\nAcme | Jan 2020 - Present\n"
+            "Education\nState University | 2015 - 2019\n"
+            "Projects\nResume Matcher | Mar 2022 - Jun 2022"
+        )
+        original = docx_resume(original_resume)
+        filename, updated = create_review_document("resume.docx", original, analysis)
+
+        self.assertEqual(filename, "resume_reviewed.docx")
+        self.assertEqual(extract_resume("resume.docx", original), original_resume)
+        updated_text = extract_resume(filename, updated)
+        for date in ("Jan 2020 - Present", "2015 - 2019", "Mar 2022 - Jun 2022"):
+            self.assertIn(date, updated_text)
+        self.assertEqual(
+            group_missing_suggestions(analysis),
+            {"Technical Skills": ["Rust"], "Tools & Technologies": ["Docker"]},
+        )
+        updated_document = Document(BytesIO(updated))
+        self.assertIn("Suggested additions to verify", [paragraph.text for paragraph in updated_document.paragraphs])
+        highlighted = [
+            run for paragraph in updated_document.paragraphs for run in paragraph.runs
+            if run.text in {"Rust", "Docker"}
+        ]
+        self.assertEqual(len(highlighted), 2)
+        self.assertTrue(all(run.font.highlight_color == WD_COLOR_INDEX.YELLOW for run in highlighted))
+
+    def test_review_pdf_appends_suggestions_and_no_missing_items_preserve_bytes(self):
+        analysis = match_resume("Python", "Skills: Python, Rust")
+        original = pdf_resume("Python")
+        filename, updated = create_review_document("resume.pdf", original, analysis)
+
+        self.assertEqual(filename, "resume_reviewed.pdf")
+        with pymupdf.open(stream=original, filetype="pdf") as source:
+            self.assertEqual(len(source), 1)
+            self.assertEqual(source[0].get_text().strip(), "Python")
+        with pymupdf.open(stream=updated, filetype="pdf") as reviewed:
+            self.assertEqual(len(reviewed), 2)
+            self.assertIn("Suggested additions to verify", reviewed[1].get_text())
+            self.assertIn("Rust", reviewed[1].get_text())
+
+        no_missing = match_resume("Python", "Skills: Python")
+        same_filename, same_data = create_review_document("resume.pdf", original, no_missing)
+        self.assertEqual(same_filename, "resume_reviewed.pdf")
+        self.assertEqual(same_data, original)
+
     def test_pdf_and_docx_strong_match(self):
         for filename, data in (("Test.PDF", pdf_resume(RESUME)), ("Test.docx", docx_resume(RESUME))):
             with self.subTest(filename=filename):
@@ -119,3 +168,25 @@ class ResumeMatcherTests(unittest.TestCase):
         app.file_uploader[0].set_value(None).run()
         self.assertTrue(app.button[0].disabled)
         self.assertFalse(app.metric)
+
+    def test_review_resume_only_appears_after_analysis_and_opens_on_click(self):
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+        self.assertFalse(app.exception)
+        self.assertNotIn("Review Resume", [button.label for button in app.button])
+
+        app.file_uploader[0].set_value(("resume.pdf", pdf_resume(RESUME), "application/pdf"))
+        app.text_area[0].set_value(STRONG_JD).run()
+        analyze_button = next(button for button in app.button if button.label == "Analyze Resume Match")
+        analyze_button.click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("Review Resume", [button.label for button in app.button])
+        self.assertNotIn("Download updated resume", [button.label for button in app.get("download_button")])
+
+        review_button = next(button for button in app.button if button.label == "Review Resume")
+        review_button.click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("Download updated resume", [button.label for button in app.get("download_button")])
+        self.assertIn("Close review", [button.label for button in app.button])
+        next(button for button in app.button if button.label == "Close review").click().run()
+        self.assertFalse(app.exception)
+        self.assertNotIn("Download updated resume", [button.label for button in app.get("download_button")])
