@@ -1,10 +1,10 @@
 ﻿"""Streamlit entry point for local resume and job description matching."""
 
-from base64 import b64encode
 from hashlib import sha256
 from html import escape
 
 import pandas as pd
+import pymupdf
 import streamlit as st
 
 from modules.matching_engine import match_resume
@@ -34,12 +34,15 @@ def clear_analysis():
 def show_document_preview(filename, data, updated=False):
     extension = filename.rsplit(".", 1)[-1].lower()
     if extension == "pdf":
-        encoded = b64encode(data).decode("ascii")
-        st.iframe(
-            f"data:application/pdf;base64,{encoded}",
-            width="stretch",
-            height=680,
-        )
+        with pymupdf.open(stream=data, filetype="pdf") as document:
+            with st.container(height=680, border=True):
+                for page_number, page in enumerate(document, start=1):
+                    image = page.get_pixmap(
+                        matrix=pymupdf.Matrix(1.35, 1.35),
+                        alpha=False,
+                    ).tobytes("png")
+                    st.image(image, width="stretch")
+                    st.caption(f"Page {page_number} of {len(document)}")
         return
 
     text = extract_resume(filename, data)

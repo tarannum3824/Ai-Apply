@@ -175,7 +175,7 @@ class ResumeMatcherTests(unittest.TestCase):
         self.assertNotIn("Review Resume", [button.label for button in app.button])
 
         app.file_uploader[0].set_value(("resume.pdf", pdf_resume(RESUME), "application/pdf"))
-        app.text_area[0].set_value(STRONG_JD).run()
+        app.text_area[0].set_value("Technical Skills: Python, Rust").run()
         analyze_button = next(button for button in app.button if button.label == "Analyze Resume Match")
         analyze_button.click().run()
         self.assertFalse(app.exception)
@@ -187,6 +187,7 @@ class ResumeMatcherTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertIn("Download updated resume", [button.label for button in app.get("download_button")])
         self.assertIn("Close review", [button.label for button in app.button])
+        self.assertEqual(len(app.image), 3)
         next(button for button in app.button if button.label == "Close review").click().run()
         self.assertFalse(app.exception)
         self.assertNotIn("Download updated resume", [button.label for button in app.get("download_button")])
